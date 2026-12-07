@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Mi Purifier</string>
+    <string name="widget_status_default">Purifier · Off</string>
+    <string name="widget_pm_placeholder">--</string>
+    <string name="widget_pm_unit">μg/m³</string>
+    <string name="widget_outdoor_default">Out -- · AQI --</string>
+    <string name="widget_toggle_power_desc">Toggle purifier power</string>
+</resources>

@@ -1,0 +1,95 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Clean upward airflow streams -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45.5,27.2 Q44.2,24.6 47.0,22.2"
+        android:strokeColor="#7DD3FC"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54.0,26.6 Q55.6,23.8 54.0,21.0"
+        android:strokeColor="#A5C965"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.0" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M62.5,27.2 Q63.8,24.6 61.0,22.2"
+        android:strokeColor="#7DD3FC"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.9" />
+
+    <!-- Subtle floor shadow -->
+    <path
+        android:fillColor="#3A000000"
+        android:pathData="M39,79.5 H69 Q71,79.5 71,81.0 Q71,82.5 69,82.5 H39 Q37,82.5 37,81.0 Q37,79.5 39,79.5 Z" />
+
+    <!-- Mi Air Purifier 3 body -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M41.5,30 H66.5 Q71.5,30 71.5,35 V75.5 Q71.5,80.5 66.5,80.5 H41.5 Q36.5,80.5 36.5,75.5 V35 Q36.5,30 41.5,30 Z" />
+
+    <!-- Right-edge depth shading -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M66.5,30 Q71.5,30 71.5,35 V75.5 Q71.5,80.5 66.5,80.5 H65.0 V30 H66.5 Z" />
+
+    <!-- Top exhaust vent slot -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M42.0,31.4 H66.0 Q67.0,31.4 67.0,32.2 Q67.0,33.0 66.0,33.0 H42.0 Q41.0,33.0 41.0,32.2 Q41.0,31.4 42.0,31.4 Z" />
+
+    <!-- Circular OLED display -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M44.5,45.5 A9.5,9.5 0 1,0 63.5,45.5 A9.5,9.5 0 1,0 44.5,45.5 Z" />
+
+    <!-- Green Good (<50) AQI ring inside OLED -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M47.3,45.5 A6.7,6.7 0 1,0 60.7,45.5 A6.7,6.7 0 1,0 47.3,45.5 Z"
+        android:strokeColor="#A5C965"
+        android:strokeWidth="2.1" />
+
+    <!-- Clean status dot inside OLED -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M52.1,45.5 A1.9,1.9 0 1,0 55.9,45.5 A1.9,1.9 0 1,0 52.1,45.5 Z" />
+
+    <!-- Lower perforated intake grille dots (4 rows x 6 cols) -->
+    <path
+        android:fillColor="#64748B"
+        android:pathData="
+            M42.75,60.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M47.25,60.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M51.75,60.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M56.25,60.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M60.75,60.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M65.25,60.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+
+            M42.75,64.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M47.25,64.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M51.75,64.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M56.25,64.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M60.75,64.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M65.25,64.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+
+            M42.75,69.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M47.25,69.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M51.75,69.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M56.25,69.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M60.75,69.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M65.25,69.2 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+
+            M42.75,73.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M47.25,73.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M51.75,73.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M56.25,73.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M60.75,73.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0
+            M65.25,73.7 m-1.05,0 a1.05,1.05 0 1,0 2.1,0 a1.05,1.05 0 1,0 -2.1,0" />
+</vector>
