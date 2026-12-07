@@ -2,6 +2,17 @@
 
 A native Jetpack Compose Android app to monitor and control compatible **Xiaomi Mi Air Purifiers** directly over your home Wi-Fi using the local **miIO / MIoT** UDP protocol (port `54321`)—no Xiaomi Home app required after one-time token setup.
 
+## Screenshots
+
+| Dashboard | Smart (`<50`) Curve Editor | Purifier & AQI Setup |
+| :---: | :---: | :---: |
+| <img width="240" alt="Dashboard (Dark)" src="docs/screenshots/dashboard_dark.png" /> | <img width="240" alt="Smart Curve Editor (Dark)" src="docs/screenshots/curve_editor_dark.png" /> | <img width="240" alt="Purifier & AQI Setup (Dark)" src="docs/screenshots/settings_dark.png" /> |
+| <img width="240" alt="Dashboard (Light)" src="docs/screenshots/dashboard_light.png" /> | <img width="240" alt="Smart Curve Editor (Light)" src="docs/screenshots/curve_editor_light.png" /> | <img width="240" alt="Purifier & AQI Setup (Light)" src="docs/screenshots/settings_light.png" /> |
+
+**2×1 Home Screen Widget:**
+
+<img width="260" alt="Home Screen Widget" src="docs/screenshots/widget.png" />
+
 ## Features
 
 - **Custom `Smart (<50)` Fan Curve**
