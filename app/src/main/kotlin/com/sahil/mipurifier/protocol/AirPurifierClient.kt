@@ -105,7 +105,7 @@ class AirPurifierClient(
         }
       }
       val resultArray = transport.sendRpc(ip, tokenHex, method = "get_properties", params = params)
-      parsePropertyResponses(resultArray, valuesByKey)
+      parsePropertyResponses(resultArray, spec, valuesByKey)
     }
 
     val rawLedBrightness = valuesByKey[PurifierKey.LED_BRIGHTNESS]?.intOrNull
@@ -267,15 +267,25 @@ class AirPurifierClient(
 
   private fun parsePropertyResponses(
     resultElement: JsonElement,
+    spec: PurifierProfileSpec,
     out: MutableMap<PurifierKey, JsonPrimitive>,
   ) {
     val array = resultElement as? JsonArray ?: return
+    val keyByAddress = spec.properties.entries.associate { (key, addr) ->
+      (addr.siid to addr.piid) to key
+    }
     for (item in array) {
       val obj = item.jsonObject
       val code = obj["code"]?.jsonPrimitive?.intOrNull ?: -1
       if (code != 0) continue
-      val did = obj["did"]?.jsonPrimitive?.content ?: continue
-      val key = PurifierKey.entries.firstOrNull { it.wireName == did } ?: continue
+      val did = obj["did"]?.jsonPrimitive?.content
+      val key = did?.let { d -> PurifierKey.entries.firstOrNull { it.wireName == d } }
+        ?: run {
+          val siid = obj["siid"]?.jsonPrimitive?.intOrNull
+          val piid = obj["piid"]?.jsonPrimitive?.intOrNull
+          if (siid != null && piid != null) keyByAddress[siid to piid] else null
+        }
+        ?: continue
       val value = obj["value"] as? JsonPrimitive ?: continue
       out[key] = value
     }

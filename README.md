@@ -1,6 +1,6 @@
 # Mi Purifier Control
 
-A native Jetpack Compose Android app to monitor and control compatible **Xiaomi Mi Air Purifiers** directly over your home Wi-Fi using the local **miIO / MIoT** UDP protocol (port `54321`)—no Xiaomi Home app required after one-time token setup.
+A native Jetpack Compose Android app to monitor and control compatible **Xiaomi Mi Air Purifiers** directly over your home Wi-Fi using the local **miIO / MIoT** UDP protocol (`54321`)—with **optional Xiaomi Cloud fallback** for remote control away from home.
 
 ## Screenshots
 
@@ -15,12 +15,15 @@ A native Jetpack Compose Android app to monitor and control compatible **Xiaomi 
 
 ## Features
 
-- **Custom `Smart (<50)` Fan Curve**
+- **Custom `Smart (<50)` Fan Curve (Default Mode)**
+  - Active by default on new setups and automatically restored whenever powering the purifier back ON from the dashboard or home-screen widget.
   - Maps indoor PM2.5 across 6 color-coded bands (`0–12.0` Good, `12.1–35.4` Moderate, `35.5–55.4` Sensitive Groups, `55.5–150.4` Unhealthy, `150.5–250.4` Very Unhealthy, `250.5+` Hazardous).
   - Default Keep-`<50` curve ramps up aggressively (`1–3` → `4–10` → `11–14`), reaching Level `14` by `50.0 μg/m³`.
   - Editable Min/Max levels (`0–14`) per band with `±3 μg/m³` hysteresis, `30s` hold window, and immediate escalation when crossing `50 μg/m³`.
-  - Optional Wi-Fi-only `connectedDevice` foreground service (`SmartAutoService`) active only while `Smart (<50)` is selected.
-- **Direct Purifier Control**
+  - Optional `connectedDevice` foreground service (`SmartAutoService`) active only while `Smart (<50)` is running (home Wi-Fi-only by default, with an optional Xiaomi Cloud background toggle).
+- **Direct Local Wi-Fi + Optional Xiaomi Cloud Control**
+  - Prefers direct AES-128-CBC local UDP (`54321`) on home Wi-Fi with zero cloud latency.
+  - Optional **Xiaomi Cloud** sign-in (QR code or phone browser login, storing `passToken` / `serviceToken` / `ssecurity` / `userId` / `deviceId` encrypted with **Android Keystore AES-256-GCM**) automatically fails over to encrypted `api.io.mi.com` MIoT calls when away on mobile data or external Wi-Fi—plus auto-fills your purifier's IP, 32-char token, and Cloud DID.
   - Power ON / OFF, `Smart (<50)`, `Mi Auto`, `Sleep`, `Manual` (`1 · Low`, `2 · Med`, `3 · High`), and `Fixed` custom level/RPM sliders (model-dependent).
   - Room PM2.5 (`μg/m³`), Temperature, Humidity, Filter Life %, Motor RPM, Display Brightness, Buzzer, and Child Lock controls.
   - Persists last-known purifier and outdoor state locally for instant startup without blank loading flashes.
@@ -44,13 +47,12 @@ Works with Xiaomi Wi-Fi air purifiers using local **UDP port `54321` AES-128-CBC
 | **Mi Air Purifier 4 / 4 Pro** | `mb5`, `mb5a`, `va2`, `vb4` | Mapped (`spec4Series`, untested) | Reversed LED brightness |
 | **Mi Air Purifier 4 Lite** | `zhimi.airpurifier.rma1`, `zhimi.airp.rmb1` | Mapped (`spec4Lite`, untested) | Level-based `Fixed` control; no RPM/Manual levels |
 
-> **Not supported yet:** Non-Xiaomi brands, older pre-MIoT Xiaomi purifiers (`1`, `2`, `2S`, legacy `Pro`), Bluetooth/Matter-only models, and remote off-LAN control. PRs adding verified `siid`/`piid` mappings in [PurifierProfile.kt](app/src/main/kotlin/com/sahil/mipurifier/protocol/PurifierProfile.kt) are welcome!
+> **Not supported yet:** Non-Xiaomi brands, older pre-MIoT Xiaomi purifiers (`1`, `2`, `2S`, legacy `Pro`), and Bluetooth/Matter-only models. PRs adding verified `siid`/`piid` mappings in [PurifierProfile.kt](app/src/main/kotlin/com/sahil/mipurifier/protocol/PurifierProfile.kt) are welcome!
 
-## Getting Your 32-Character Purifier Token (One-Time Setup)
+## Setup (In-App Cloud Sign-In or Manual Local Token)
 
-Xiaomi encrypts local UDP control with a 32-character hex token bound to each device.
-
-- **macOS / Linux:**
+- **Recommended (In-App Sign-In):** Open **Settings → 1. Remote Control (Xiaomi Cloud)** → tap **Sign in with Xiaomi Account**, approve in your browser (or scan the QR code), and tap your purifier to auto-fill its IP, 32-char LAN token, and Cloud Device ID (`did`), then tap **Test & Save**.
+- **Manual / Local-Only (macOS / Linux):**
   ```bash
   chmod +x tools/extract_token.sh
   ./tools/extract_token.sh
@@ -62,9 +64,10 @@ Xiaomi encrypts local UDP control with a 32-character hex token bound to each de
 2. Scan the QR code in the **Xiaomi Home** app (**Profile** → **Scan**).
 3. Copy your purifier's local IP address and 32-char `TOKEN` into the **Settings** screen in this app, then tap **Test & Save**.
 
-## Privacy & Local-First Design
+## Privacy & Security Design
 
-- **No analytics, ads, or Xiaomi cloud calls from the Android app.** All purifier commands stay on your local home Wi-Fi (`UDP 54321`).
+- **No analytics or ads.** On home Wi-Fi, purifier commands stay local (`UDP 54321`).
+- **Optional Xiaomi Cloud sessions:** Only if you choose to sign in for remote access are Xiaomi Cloud requests sent to `account.xiaomi.com` / `*.api.io.mi.com`. Your `passToken`, `ssecurity`, `serviceToken`, `userId`, and `deviceId` stay on-device encrypted with Android Keystore (`AES/GCM/NoPadding`).
 - Approximate coordinates (`ACCESS_COARSE_LOCATION`) or manual city search queries are sent only when fetching outdoor AQI from `api.waqi.info` / `open-meteo.com`.
 
 ## Building & Testing

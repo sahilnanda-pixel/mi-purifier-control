@@ -73,12 +73,24 @@ fun MainNavigation(viewModelFactory: MainViewModel.Factory) {
           currentRoomPm25 = repoState.status?.pm25,
           onBack = { backStack.removeLastOrNull() },
           onSaveSettings = viewModel::updateCurveSettings,
+          allowCloudBackground = repoState.config.smartAutoAllowCloud,
+          showCloudBackgroundOption = repoState.config.hasCloudDevice,
+          onSaveCloudBackground = { allowCloud ->
+            viewModel.updateCurveSettings(
+              bands = repoState.config.curveBands,
+              backgroundOnWifi = repoState.config.smartAutoBackgroundOnWifi,
+              allowCloudBackground = allowCloud,
+            )
+          },
         )
       }
       entry<Settings> {
         SettingsScreen(
           uiState = settingsState,
-          onBack = { backStack.removeLastOrNull() },
+          onBack = {
+            viewModel.cancelCloudLogin()
+            backStack.removeLastOrNull()
+          },
           onScanLan = viewModel::scanLanDevices,
           onSelectDiscovered = viewModel::selectDiscoveredDevice,
           onIpChange = viewModel::updateIp,
@@ -103,6 +115,14 @@ fun MainNavigation(viewModelFactory: MainViewModel.Factory) {
           onStartLocationResolve = { viewModel.setLocationResolving(true) },
           onLocationResolved = viewModel::onLocationResolved,
           onLocationError = viewModel::onLocationError,
+          onSelectCloudServer = viewModel::selectCloudServer,
+          onStartCloudLogin = viewModel::startCloudLogin,
+          onCancelCloudLogin = viewModel::cancelCloudLogin,
+          onRefreshCloudDevices = viewModel::refreshCloudDevices,
+          onSelectCloudDevice = viewModel::selectCloudDevice,
+          onCloudEnabledChange = viewModel::updateCloudEnabled,
+          onClearCloudLink = viewModel::clearCloudLink,
+          onSignOutCloud = viewModel::signOutCloud,
         )
       }
     },

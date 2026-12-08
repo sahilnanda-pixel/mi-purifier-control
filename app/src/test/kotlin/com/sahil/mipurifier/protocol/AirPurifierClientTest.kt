@@ -249,7 +249,12 @@ class AirPurifierClientTest {
     val transport = FakeMiioTransport("zhimi.airpurifier.mb3", props)
     val client = AirPurifierClient(transport)
     val store = InMemoryConfigStore(
-      PurifierConfig(ip = "192.168.1.50", token = "d".repeat(32), detectedModelId = "zhimi.airpurifier.mb3")
+      PurifierConfig(
+        ip = "192.168.1.50",
+        token = "d".repeat(32),
+        detectedModelId = "zhimi.airpurifier.mb3",
+        smartAutoEnabled = false,
+      )
     )
     val controller = FakeSmartAutoController()
     val repo = PurifierRepository(
@@ -332,5 +337,52 @@ class AirPurifierClientTest {
     // Second consecutive failed poll surfaces Offline / Error
     repo.refreshOnce(showSpinner = false)
     assertTrue(repo.state.value.connectionStatus is com.sahil.mipurifier.data.ConnectionStatus.Error)
+  }
+
+  @Test
+  fun repository_defaultsToSmartAutoAndRestoresOnPowerOn() = runTest(UnconfinedTestDispatcher()) {
+    val props = mutableMapOf(
+      (2 to 2) to JsonPrimitive(false),
+      (2 to 5) to JsonPrimitive(0),
+      (3 to 6) to JsonPrimitive(52),
+    )
+    val transport = FakeMiioTransport("zhimi.airpurifier.mb3", props)
+    val client = AirPurifierClient(transport)
+    val store = InMemoryConfigStore(
+      PurifierConfig(ip = "192.168.1.50", token = "f".repeat(32), detectedModelId = "zhimi.airpurifier.mb3")
+    )
+    val controller = FakeSmartAutoController()
+    val repo = PurifierRepository(
+      client = client,
+      configStore = store,
+      smartAutoController = controller,
+      scope = backgroundScope,
+    )
+
+    // Default config enables Smart (<50) automatically.
+    assertTrue(repo.state.value.config.smartAutoEnabled)
+
+    // Refresh while powered OFF must NOT turn the purifier on unexpectedly.
+    repo.refreshOnce()
+    assertFalse(repo.state.value.status!!.isOn)
+    assertEquals(false, props[2 to 2]!!.content.toBooleanStrict())
+
+    // Powering ON from app enters Smart (<50) immediately at evaluated curve level.
+    repo.setPower(true)
+    assertTrue(repo.state.value.status!!.isOn)
+    assertTrue(repo.state.value.config.smartAutoEnabled)
+    assertEquals(PurifierMode.FAVORITE, repo.state.value.status!!.mode)
+    assertEquals(14, props[10 to 10]!!.int)
+
+    // Powering OFF disables Smart (<50), and widget power ON restores Smart (<50).
+    repo.setPower(false)
+    assertFalse(repo.state.value.status!!.isOn)
+    assertFalse(repo.state.value.config.smartAutoEnabled)
+
+    val widgetOn = repo.togglePowerFromWidget()
+    assertTrue(widgetOn!!.isOn)
+    assertTrue(repo.state.value.config.smartAutoEnabled)
+    assertEquals(PurifierMode.FAVORITE, widgetOn.mode)
+    assertEquals(14, widgetOn.favoriteLevel)
   }
 }

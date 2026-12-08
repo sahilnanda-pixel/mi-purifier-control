@@ -22,3 +22,5 @@ app/build/
 keystore.properties
 tools/.venv/
 tools/token_extractor/
+APKs/
+*.apk

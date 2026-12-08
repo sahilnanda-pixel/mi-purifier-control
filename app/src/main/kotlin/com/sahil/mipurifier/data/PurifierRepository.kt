@@ -19,6 +19,8 @@ import com.sahil.mipurifier.protocol.PurifierMode
 import com.sahil.mipurifier.protocol.PurifierProfileSpec
 import com.sahil.mipurifier.protocol.PurifierProfiles
 import com.sahil.mipurifier.protocol.PurifierStatus
+import com.sahil.mipurifier.protocol.TransportRoute
+import com.sahil.mipurifier.protocol.XiaomiCloudAuthExpiredException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
@@ -41,16 +43,26 @@ data class PurifierConfig(
   val profilePreference: ProfilePreference = ProfilePreference.AUTO,
   val detectedModelId: String? = null,
   val detectedFirmware: String? = null,
-  val smartAutoEnabled: Boolean = false,
+  val cloudDeviceId: String = "",
+  val cloudRegion: String = "",
+  val cloudEnabled: Boolean = true,
+  val smartAutoEnabled: Boolean = true,
   val smartAutoBackgroundOnWifi: Boolean = true,
+  val smartAutoAllowCloud: Boolean = false,
   val curveBands: List<CurveBandSetting> = AirQualityBands.defaultKeepUnder50(),
   val latitude: Double? = null,
   val longitude: Double? = null,
   val locationLabel: String = "",
   val waqiToken: String = "",
 ) {
-  val isConfigured: Boolean
+  val hasLocalCredentials: Boolean
     get() = ip.isNotBlank() && token.length == 32
+
+  val hasCloudDevice: Boolean
+    get() = cloudEnabled && cloudDeviceId.isNotBlank() && cloudRegion.isNotBlank()
+
+  val isConfigured: Boolean
+    get() = hasLocalCredentials || hasCloudDevice
 
   val hasLocation: Boolean
     get() = latitude != null && longitude != null
@@ -69,6 +81,8 @@ interface SmartAutoController {
   fun startService()
   fun stopService()
   fun isOnWifi(): Boolean
+  fun canUseCloud(): Boolean = false
+  fun activeTransportRoute(): TransportRoute = TransportRoute.NONE
   fun onStatusChanged(status: PurifierStatus?)
   fun onOutdoorAqiChanged(status: PurifierStatus?, outdoorAqi: OutdoorAqiReading?) = Unit
 }
@@ -87,6 +101,15 @@ class SharedPreferencesPurifierConfigStore(context: Context) : PurifierConfigSto
   override fun load(): PurifierConfig {
     val latStr = prefs.getString(KEY_LATITUDE, null)
     val lonStr = prefs.getString(KEY_LONGITUDE, null)
+    val smartAuto = if (!prefs.contains(KEY_DEFAULT_SMART_AUTO_V2)) {
+      prefs.edit {
+        putBoolean(KEY_DEFAULT_SMART_AUTO_V2, true)
+        putBoolean(KEY_SMART_AUTO, true)
+      }
+      true
+    } else {
+      prefs.getBoolean(KEY_SMART_AUTO, true)
+    }
     return PurifierConfig(
       ip = prefs.getString(KEY_IP, "").orEmpty(),
       token = prefs.getString(KEY_TOKEN, "").orEmpty(),
@@ -95,8 +118,12 @@ class SharedPreferencesPurifierConfigStore(context: Context) : PurifierConfigSto
       profilePreference = ProfilePreference.fromKey(prefs.getString(KEY_PROFILE, null)),
       detectedModelId = prefs.getString(KEY_MODEL_ID, null),
       detectedFirmware = prefs.getString(KEY_FIRMWARE, null),
-      smartAutoEnabled = prefs.getBoolean(KEY_SMART_AUTO, false),
+      cloudDeviceId = prefs.getString(KEY_CLOUD_DID, "").orEmpty(),
+      cloudRegion = prefs.getString(KEY_CLOUD_REGION, "").orEmpty(),
+      cloudEnabled = prefs.getBoolean(KEY_CLOUD_ENABLED, true),
+      smartAutoEnabled = smartAuto,
       smartAutoBackgroundOnWifi = prefs.getBoolean(KEY_SMART_AUTO_BG, true),
+      smartAutoAllowCloud = prefs.getBoolean(KEY_SMART_AUTO_CLOUD, false),
       curveBands = AirQualityBands.deserializeSettings(prefs.getString(KEY_CURVE_BANDS, null)),
       latitude = latStr?.toDoubleOrNull(),
       longitude = lonStr?.toDoubleOrNull(),
@@ -113,8 +140,12 @@ class SharedPreferencesPurifierConfigStore(context: Context) : PurifierConfigSto
       putString(KEY_PROFILE, config.profilePreference.key)
       putString(KEY_MODEL_ID, config.detectedModelId)
       putString(KEY_FIRMWARE, config.detectedFirmware)
+      putString(KEY_CLOUD_DID, config.cloudDeviceId.trim())
+      putString(KEY_CLOUD_REGION, config.cloudRegion.trim().lowercase())
+      putBoolean(KEY_CLOUD_ENABLED, config.cloudEnabled)
       putBoolean(KEY_SMART_AUTO, config.smartAutoEnabled)
       putBoolean(KEY_SMART_AUTO_BG, config.smartAutoBackgroundOnWifi)
+      putBoolean(KEY_SMART_AUTO_CLOUD, config.smartAutoAllowCloud)
       putString(KEY_CURVE_BANDS, AirQualityBands.serializeSettings(config.curveBands))
       if (config.latitude != null && config.longitude != null) {
         putString(KEY_LATITUDE, config.latitude.toString())
@@ -262,8 +293,13 @@ class SharedPreferencesPurifierConfigStore(context: Context) : PurifierConfigSto
     const val KEY_PROFILE = "profile"
     const val KEY_MODEL_ID = "detected_model_id"
     const val KEY_FIRMWARE = "detected_firmware"
+    const val KEY_CLOUD_DID = "cloud_device_id"
+    const val KEY_CLOUD_REGION = "cloud_region"
+    const val KEY_CLOUD_ENABLED = "cloud_enabled"
     const val KEY_SMART_AUTO = "smart_auto_enabled"
+    const val KEY_DEFAULT_SMART_AUTO_V2 = "smart_auto_default_v2"
     const val KEY_SMART_AUTO_BG = "smart_auto_bg"
+    const val KEY_SMART_AUTO_CLOUD = "smart_auto_allow_cloud"
     const val KEY_CURVE_BANDS = "curve_bands"
     const val KEY_LATITUDE = "latitude"
     const val KEY_LONGITUDE = "longitude"
@@ -289,6 +325,7 @@ data class PurifierRepoState(
   val isBusy: Boolean = false,
   val isRefreshing: Boolean = false,
   val isOnWifi: Boolean = true,
+  val transportRoute: TransportRoute = TransportRoute.NONE,
   val actionError: String? = null,
   val outdoorAqi: OutdoorAqiReading? = null,
   val isLoadingOutdoorAqi: Boolean = false,
@@ -341,9 +378,22 @@ class PurifierRepository(
   private var decisionState = CurveDecisionState()
   private var consecutivePollFailures: Int = 0
 
+  private fun shouldRunBackgroundService(cfg: PurifierConfig): Boolean {
+    if (!cfg.isConfigured || !cfg.smartAutoEnabled || !cfg.smartAutoBackgroundOnWifi) return false
+    if (_state.value.status?.isOn == false) return false
+    if (smartAutoController.isOnWifi() && cfg.hasLocalCredentials) return true
+    return cfg.smartAutoAllowCloud && cfg.hasCloudDevice && smartAutoController.canUseCloud()
+  }
+
+  private fun canReachPurifier(cfg: PurifierConfig, onWifi: Boolean): Boolean {
+    val canLocal = onWifi && cfg.hasLocalCredentials
+    val canCloud = cfg.hasCloudDevice && smartAutoController.canUseCloud()
+    return canLocal || canCloud
+  }
+
   fun startPolling() {
     val cfg = _state.value.config
-    if (cfg.isConfigured && cfg.smartAutoEnabled && cfg.smartAutoBackgroundOnWifi && smartAutoController.isOnWifi()) {
+    if (shouldRunBackgroundService(cfg)) {
       smartAutoController.startService()
     }
     if (pollingJob?.isActive == true) return
@@ -380,16 +430,25 @@ class PurifierRepository(
       return
     }
     var onWifi = smartAutoController.isOnWifi()
-    if (!onWifi && _state.value.status != null && !showSpinner) {
+    if (!onWifi && _state.value.status != null && !showSpinner && !canReachPurifier(config, onWifi = false)) {
       delay(250)
       onWifi = smartAutoController.isOnWifi()
     }
-    if (!onWifi) {
+    if (!canReachPurifier(config, onWifi)) {
+      val msg = when {
+        config.hasCloudDevice && !smartAutoController.canUseCloud() ->
+          "Xiaomi Cloud session needed — sign in in Settings or switch to home Wi-Fi"
+        !onWifi ->
+          "Switch to home Wi-Fi or sign in to Xiaomi Cloud for remote control"
+        else ->
+          "Enter purifier IP & token or link a Xiaomi Cloud device in Settings"
+      }
       _state.update {
         it.copy(
-          isOnWifi = false,
+          isOnWifi = onWifi,
+          transportRoute = TransportRoute.NONE,
           isRefreshing = false,
-          connectionStatus = ConnectionStatus.Error("Switch to home Wi-Fi for local control"),
+          connectionStatus = ConnectionStatus.Error(msg),
         )
       }
       return
@@ -397,7 +456,7 @@ class PurifierRepository(
 
     _state.update {
       it.copy(
-        isOnWifi = true,
+        isOnWifi = onWifi,
         isRefreshing = showSpinner,
         connectionStatus = if (it.status == null) ConnectionStatus.Connecting else it.connectionStatus,
       )
@@ -428,17 +487,23 @@ class PurifierRepository(
           CurveEvaluator.evaluate(pm.toDouble(), updatedConfig.curveBands)
         }
 
-        if (updatedConfig.smartAutoEnabled && status.pm25 != null && evaluation != null) {
-          status = applySmartAutoCurveIfNeeded(updatedConfig, status, evaluation)
+        if (updatedConfig.smartAutoEnabled && status.isOn && status.pm25 != null && evaluation != null) {
+          status = applySmartAutoCurveIfNeeded(updatedConfig, status, evaluation, allowPowerOn = false)
         }
 
         consecutivePollFailures = 0
         configStore.saveCachedStatus(status)
+        val route = smartAutoController.activeTransportRoute().let { detected ->
+          if (detected != TransportRoute.NONE) detected
+          else if (onWifi && updatedConfig.hasLocalCredentials) TransportRoute.LOCAL_WIFI
+          else TransportRoute.XIAOMI_CLOUD
+        }
         _state.update {
           it.copy(
             config = updatedConfig,
             status = status,
             connectionStatus = ConnectionStatus.Connected,
+            transportRoute = route,
             isRefreshing = false,
             actionError = null,
             smartAutoEvaluation = evaluation,
@@ -449,7 +514,9 @@ class PurifierRepository(
       } catch (ce: CancellationException) {
         throw ce
       } catch (ex: Exception) {
-        val unrecoverable = ex is MiioInvalidTokenException || ex is MiioDeviceException
+        val unrecoverable = ex is MiioInvalidTokenException ||
+          ex is MiioDeviceException ||
+          ex is XiaomiCloudAuthExpiredException
         if (!unrecoverable && _state.value.status != null && attempt == 0) {
           attempt++
           delay(250)
@@ -459,6 +526,7 @@ class PurifierRepository(
         _state.update {
           val shouldSurfaceError = unrecoverable || it.status == null || consecutivePollFailures >= 2
           it.copy(
+            transportRoute = if (shouldSurfaceError) TransportRoute.NONE else it.transportRoute,
             connectionStatus = if (shouldSurfaceError) {
               ConnectionStatus.Error(ex.message ?: "Unable to reach purifier")
             } else {
@@ -476,10 +544,12 @@ class PurifierRepository(
     config: PurifierConfig,
     status: PurifierStatus,
     evaluation: CurveEvaluation,
+    allowPowerOn: Boolean = false,
   ): PurifierStatus {
+    if (!status.isOn && !allowPowerOn) return status
     val pm = status.pm25?.toDouble() ?: return status
     val nowMs = clockMs()
-    val mustTakeOverMode = !status.isOn || status.mode != PurifierMode.FAVORITE
+    val mustTakeOverMode = (!status.isOn && allowPowerOn) || status.mode != PurifierMode.FAVORITE
     if (decisionState.lastAppliedLevel == null && !mustTakeOverMode) {
       val alreadySynced = if (status.spec.supportsFavoriteLevel) {
         status.favoriteLevel == evaluation.targetLevel
@@ -512,7 +582,7 @@ class PurifierRepository(
         tokenHex = config.token,
         spec = status.spec,
         level = evaluation.targetLevel,
-        ensurePowerOn = !status.isOn,
+        ensurePowerOn = !status.isOn && allowPowerOn,
       )
       decisionState = CurveDecisionState(
         lastAppliedLevel = evaluation.targetLevel,
@@ -532,7 +602,7 @@ class PurifierRepository(
         tokenHex = config.token,
         spec = status.spec,
         rpm = evaluation.targetRpm,
-        ensurePowerOn = !status.isOn,
+        ensurePowerOn = !status.isOn && allowPowerOn,
       )
       decisionState = CurveDecisionState(
         lastAppliedLevel = evaluation.targetLevel,
@@ -641,46 +711,85 @@ class PurifierRepository(
     token: String,
     nickname: String,
     profilePreference: ProfilePreference,
+    cloudDeviceId: String = _state.value.config.cloudDeviceId,
+    cloudRegion: String = _state.value.config.cloudRegion,
+    cloudEnabled: Boolean = _state.value.config.cloudEnabled,
+    preDetectedModelId: String? = _state.value.config.detectedModelId,
   ): Result<PurifierStatus> {
     val cleanIp = ip.trim()
     val cleanToken = token.trim().replace(":", "").replace("-", "").replace(" ", "").lowercase()
+    val cleanDid = cloudDeviceId.trim()
+    val cleanRegion = cloudRegion.trim().lowercase()
+    val cloudReady = cloudEnabled && cleanDid.isNotBlank() && cleanRegion.isNotBlank() && smartAutoController.canUseCloud()
+    val hasValidLocal = cleanIp.isNotEmpty() &&
+      cleanToken.length == 32 &&
+      cleanToken.all { it in '0'..'9' || it in 'a'..'f' }
+
     return runCatching {
-      require(cleanIp.isNotEmpty()) { "Enter the purifier's local IP address." }
-      require(cleanToken.length == 32 && cleanToken.all { it in '0'..'9' || it in 'a'..'f' }) {
-        "Device token must be 32 hexadecimal characters."
+      if (!cloudReady) {
+        require(cleanIp.isNotEmpty()) { "Enter the purifier's local IP address (or link via Xiaomi Cloud above)." }
+        require(cleanToken.length == 32 && cleanToken.all { it in '0'..'9' || it in 'a'..'f' }) {
+          "Device token must be 32 hexadecimal characters."
+        }
+      } else if (cleanIp.isNotEmpty() || cleanToken.isNotEmpty()) {
+        require(hasValidLocal) { "Local IP/token is incomplete — fill both or clear them to use Cloud only." }
       }
-      val info: DeviceInfo = client.fetchDeviceInfo(cleanIp, cleanToken)
-      val status = client.fetchStatus(
-        ip = cleanIp,
-        tokenHex = cleanToken,
-        profilePreference = profilePreference,
-        knownModelId = info.model,
-        knownFirmware = info.firmwareVersion,
-      )
-      val newConfig = _state.value.config.copy(
+
+      val previousConfig = _state.value.config
+      val stagedConfig = previousConfig.copy(
         ip = cleanIp,
         token = cleanToken,
-        nickname = nickname.trim().ifBlank { PurifierProfiles.friendlyModelName(info.model) },
+        nickname = nickname.trim().ifBlank { previousConfig.nickname },
         profilePreference = profilePreference,
-        detectedModelId = info.model,
-        detectedFirmware = info.firmwareVersion,
+        cloudDeviceId = cleanDid,
+        cloudRegion = cleanRegion,
+        cloudEnabled = cloudEnabled,
+        detectedModelId = preDetectedModelId,
       )
-      configStore.save(newConfig)
-      configStore.saveCachedStatus(status)
-      consecutivePollFailures = 0
-      _state.update {
-        it.copy(
-          config = newConfig,
-          status = status,
-          connectionStatus = ConnectionStatus.Connected,
-          actionError = null,
-          smartAutoEvaluation = status.pm25?.let { pm ->
-            CurveEvaluator.evaluate(pm.toDouble(), newConfig.curveBands)
-          },
+      // Temporarily expose staged cloud link to HybridMiioTransport / XiaomiCloudTransport during Test & Save.
+      configStore.save(stagedConfig)
+      _state.update { it.copy(config = stagedConfig) }
+      try {
+        val info: DeviceInfo = client.fetchDeviceInfo(cleanIp, cleanToken)
+        val status = client.fetchStatus(
+          ip = cleanIp,
+          tokenHex = cleanToken,
+          profilePreference = profilePreference,
+          knownModelId = info.model ?: preDetectedModelId,
+          knownFirmware = info.firmwareVersion,
         )
+        val newConfig = stagedConfig.copy(
+          nickname = nickname.trim().ifBlank { PurifierProfiles.friendlyModelName(info.model ?: preDetectedModelId) },
+          detectedModelId = info.model ?: preDetectedModelId,
+          detectedFirmware = info.firmwareVersion,
+        )
+        configStore.save(newConfig)
+        configStore.saveCachedStatus(status)
+        consecutivePollFailures = 0
+        val route = smartAutoController.activeTransportRoute().let { detected ->
+          if (detected != TransportRoute.NONE) detected
+          else if (smartAutoController.isOnWifi() && newConfig.hasLocalCredentials) TransportRoute.LOCAL_WIFI
+          else TransportRoute.XIAOMI_CLOUD
+        }
+        _state.update {
+          it.copy(
+            config = newConfig,
+            status = status,
+            connectionStatus = ConnectionStatus.Connected,
+            transportRoute = route,
+            actionError = null,
+            smartAutoEvaluation = status.pm25?.let { pm ->
+              CurveEvaluator.evaluate(pm.toDouble(), newConfig.curveBands)
+            },
+          )
+        }
+        smartAutoController.onStatusChanged(status)
+        status
+      } catch (ex: Exception) {
+        configStore.save(previousConfig)
+        _state.update { it.copy(config = previousConfig) }
+        throw ex
       }
-      smartAutoController.onStatusChanged(status)
-      status
     }
   }
 
@@ -689,17 +798,30 @@ class PurifierRepository(
     token: String,
     nickname: String,
     profilePreference: ProfilePreference,
+    cloudDeviceId: String = _state.value.config.cloudDeviceId,
+    cloudRegion: String = _state.value.config.cloudRegion,
+    cloudEnabled: Boolean = _state.value.config.cloudEnabled,
+    detectedModelId: String? = null,
   ) {
     val cleanIp = ip.trim()
     val cleanToken = token.trim().replace(":", "").replace("-", "").replace(" ", "").lowercase()
+    val cleanDid = cloudDeviceId.trim()
+    val cleanRegion = cloudRegion.trim().lowercase()
     val previous = _state.value.config
-    val endpointChanged = cleanIp != previous.ip || cleanToken != previous.token
+    val endpointChanged = cleanIp != previous.ip ||
+      cleanToken != previous.token ||
+      cleanDid != previous.cloudDeviceId ||
+      cleanRegion != previous.cloudRegion
+    val resolvedModelId = detectedModelId ?: if (endpointChanged) null else previous.detectedModelId
     val updated = previous.copy(
       ip = cleanIp,
       token = cleanToken,
       nickname = nickname.trim().ifBlank { "Mi Air Purifier 3" },
       profilePreference = profilePreference,
-      detectedModelId = if (endpointChanged) null else previous.detectedModelId,
+      cloudDeviceId = cleanDid,
+      cloudRegion = cleanRegion,
+      cloudEnabled = cloudEnabled,
+      detectedModelId = resolvedModelId,
       detectedFirmware = if (endpointChanged) null else previous.detectedFirmware,
     )
     configStore.save(updated)
@@ -710,9 +832,36 @@ class PurifierRepository(
       it.copy(
         config = updated,
         status = if (endpointChanged) null else it.status,
+        transportRoute = if (endpointChanged) TransportRoute.NONE else it.transportRoute,
         connectionStatus = when {
           !updated.isConfigured -> ConnectionStatus.Unconfigured
           endpointChanged || it.status == null -> ConnectionStatus.Connecting
+          else -> it.connectionStatus
+        },
+      )
+    }
+  }
+
+  fun saveCloudLink(
+    cloudDeviceId: String,
+    cloudRegion: String,
+    cloudEnabled: Boolean,
+    detectedModelId: String? = null,
+  ) {
+    val previous = _state.value.config
+    val updated = previous.copy(
+      cloudDeviceId = cloudDeviceId.trim(),
+      cloudRegion = cloudRegion.trim().lowercase(),
+      cloudEnabled = cloudEnabled,
+      detectedModelId = detectedModelId ?: previous.detectedModelId,
+    )
+    configStore.save(updated)
+    _state.update {
+      it.copy(
+        config = updated,
+        connectionStatus = when {
+          !updated.isConfigured -> ConnectionStatus.Unconfigured
+          it.status == null && it.connectionStatus == ConnectionStatus.Unconfigured -> ConnectionStatus.Connecting
           else -> it.connectionStatus
         },
       )
@@ -724,32 +873,46 @@ class PurifierRepository(
     configStore.save(updated)
     decisionState = CurveDecisionState()
     _state.update { it.copy(config = updated) }
-    if (updated.smartAutoBackgroundOnWifi && smartAutoController.isOnWifi()) {
+    if (shouldRunBackgroundService(updated)) {
       smartAutoController.startService()
     }
-    scope.launch {
-      val current = _state.value.status
-      if (current?.pm25 != null) {
-        val eval = CurveEvaluator.evaluate(current.pm25.toDouble(), updated.curveBands)
-        runCommand(
-          disableSmartAuto = false,
-          optimisticUpdate = { it.copy(isOn = true, mode = PurifierMode.FAVORITE, favoriteLevel = eval.targetLevel) },
-        ) { _, _, _, s ->
-          applySmartAutoCurveIfNeeded(updated, s, eval)
-        }
-      } else {
-        refreshOnce(showSpinner = true)
+    val current = _state.value.status
+    if (current != null && current.pm25 != null) {
+      val eval = CurveEvaluator.evaluate(current.pm25.toDouble(), updated.curveBands)
+      runCommand(
+        disableSmartAuto = false,
+        optimisticUpdate = {
+          it.copy(
+            isOn = true,
+            mode = PurifierMode.FAVORITE,
+            favoriteLevel = if (it.spec.supportsFavoriteLevel) eval.targetLevel else it.favoriteLevel,
+            favoriteRpm = if (it.spec.supportsFavoriteRpm) eval.targetRpm else it.favoriteRpm,
+          )
+        },
+      ) { _, _, _, s ->
+        applySmartAutoCurveIfNeeded(updated, s, eval, allowPowerOn = true)
       }
+    } else if (current != null) {
+      runCommand(
+        disableSmartAuto = false,
+        optimisticUpdate = { it.copy(isOn = true) },
+      ) { ip, token, spec, _ ->
+        client.setPower(ip, token, spec, true)
+      }
+    } else {
+      scope.launch { refreshOnce(showSpinner = true) }
     }
   }
 
   fun updateCurveSettings(
     bands: List<CurveBandSetting>,
     backgroundOnWifi: Boolean,
+    allowCloudBackground: Boolean = _state.value.config.smartAutoAllowCloud,
   ) {
     val updated = _state.value.config.copy(
       curveBands = bands,
       smartAutoBackgroundOnWifi = backgroundOnWifi,
+      smartAutoAllowCloud = allowCloudBackground,
     )
     configStore.save(updated)
     decisionState = CurveDecisionState()
@@ -760,7 +923,7 @@ class PurifierRepository(
       )
     }
     if (updated.smartAutoEnabled) {
-      if (backgroundOnWifi && smartAutoController.isOnWifi()) {
+      if (shouldRunBackgroundService(updated)) {
         smartAutoController.startService()
       } else {
         smartAutoController.stopService()
@@ -771,7 +934,8 @@ class PurifierRepository(
 
   suspend fun togglePowerFromWidget(): PurifierStatus? {
     val cfg = _state.value.config
-    if (!cfg.isConfigured || !smartAutoController.isOnWifi()) return null
+    val onWifi = smartAutoController.isOnWifi()
+    if (!cfg.isConfigured || !canReachPurifier(cfg, onWifi)) return null
     val current = _state.value.status ?: client.fetchStatus(
       ip = cfg.ip,
       tokenHex = cfg.token,
@@ -780,10 +944,25 @@ class PurifierRepository(
       knownFirmware = cfg.detectedFirmware,
     )
     val nextOn = !current.isOn
-    if (!nextOn && cfg.smartAutoEnabled) {
-      disableSmartAutoInternal()
+    if (!nextOn) {
+      if (cfg.smartAutoEnabled) disableSmartAutoInternal()
+      client.setPower(cfg.ip, cfg.token, current.spec, false)
+    } else {
+      val updatedCfg = cfg.copy(smartAutoEnabled = true)
+      configStore.save(updatedCfg)
+      decisionState = CurveDecisionState()
+      _state.update { it.copy(config = updatedCfg) }
+      if (shouldRunBackgroundService(updatedCfg)) {
+        smartAutoController.startService()
+      }
+      val pm = current.pm25?.toDouble()
+      if (pm != null) {
+        val eval = CurveEvaluator.evaluate(pm, updatedCfg.curveBands)
+        applySmartAutoCurveIfNeeded(updatedCfg, current, eval, allowPowerOn = true)
+      } else {
+        client.setPower(cfg.ip, cfg.token, current.spec, true)
+      }
     }
-    client.setPower(cfg.ip, cfg.token, current.spec, nextOn)
     delay(250)
     val updatedStatus = client.fetchStatus(
       ip = cfg.ip,
@@ -794,10 +973,16 @@ class PurifierRepository(
     )
     configStore.saveCachedStatus(updatedStatus)
     consecutivePollFailures = 0
+    val route = smartAutoController.activeTransportRoute().let { detected ->
+      if (detected != TransportRoute.NONE) detected
+      else if (onWifi && cfg.hasLocalCredentials) TransportRoute.LOCAL_WIFI
+      else TransportRoute.XIAOMI_CLOUD
+    }
     _state.update {
       it.copy(
         status = updatedStatus,
         connectionStatus = ConnectionStatus.Connected,
+        transportRoute = route,
       )
     }
     smartAutoController.onStatusChanged(updatedStatus)
@@ -808,11 +993,17 @@ class PurifierRepository(
     _state.update { it.copy(actionError = null) }
   }
 
-  fun setPower(on: Boolean) = runCommand(
-    disableSmartAuto = !on,
-    optimisticUpdate = { it.copy(isOn = on) },
-  ) { ip, token, spec, _ ->
-    client.setPower(ip, token, spec, on)
+  fun setPower(on: Boolean) {
+    if (on) {
+      enableSmartAuto()
+      return
+    }
+    runCommand(
+      disableSmartAuto = true,
+      optimisticUpdate = { it.copy(isOn = false) },
+    ) { ip, token, spec, _ ->
+      client.setPower(ip, token, spec, false)
+    }
   }
 
   fun setMode(mode: PurifierMode) = runCommand(

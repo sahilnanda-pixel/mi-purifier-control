@@ -43,6 +43,11 @@ object DeviceLocationProvider {
     return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
   }
 
+  fun currentNetworkHandle(context: Context): Long? {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
+    return cm.activeNetwork?.networkHandle
+  }
+
   @SuppressLint("MissingPermission")
   suspend fun getCurrentCoarseLocation(context: Context): Result<ResolvedCoordinates> {
     if (!hasCoarseLocationPermission(context)) {

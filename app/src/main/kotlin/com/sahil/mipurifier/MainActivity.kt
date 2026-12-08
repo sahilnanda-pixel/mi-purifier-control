@@ -13,7 +13,10 @@ import com.sahil.mipurifier.ui.theme.MiPurifierTheme
 
 class MainActivity : ComponentActivity() {
   private val viewModelFactory by lazy {
-    MainViewModel.Factory(repository = PurifierAppGraph.repository(applicationContext))
+    MainViewModel.Factory(
+      repository = PurifierAppGraph.repository(applicationContext),
+      cloudSessionManager = PurifierAppGraph.cloudSessionManager(applicationContext),
+    )
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {

@@ -68,6 +68,7 @@ class SmartAutoService : Service() {
   private fun startLoop() {
     if (loopJob?.isActive == true) return
     val repo = PurifierAppGraph.repository(this)
+    val cloudManager = PurifierAppGraph.cloudSessionManager(this)
     loopJob = serviceScope.launch {
       while (isActive) {
         val cfg = repo.state.value.config
@@ -75,16 +76,22 @@ class SmartAutoService : Service() {
           stopSelf()
           break
         }
-        if (!DeviceLocationProvider.isWifiConnected(this@SmartAutoService)) {
+        val onWifi = DeviceLocationProvider.isWifiConnected(this@SmartAutoService) && cfg.hasLocalCredentials
+        val onCloud = cfg.smartAutoAllowCloud && cfg.hasCloudDevice && cloudManager.isSignedInAndUsable()
+        if (!onWifi && !onCloud) {
           updateNotification("Paused · Waiting for home Wi-Fi")
         } else {
           repo.refreshOnce(showSpinner = false)
           val s = repo.state.value.status
+          if (s != null && !s.isOn) {
+            stopSelf()
+            break
+          }
           val eval = repo.state.value.smartAutoEvaluation
           val msg = if (s?.pm25 != null && eval != null) {
             "Room PM2.5: ${s.pm25} μg/m³ · ${eval.band.label} · Lvl ${eval.targetLevel}"
           } else {
-            "Smart (<50) monitoring over home Wi-Fi"
+            "Smart (<50) monitoring active"
           }
           updateNotification(msg)
         }

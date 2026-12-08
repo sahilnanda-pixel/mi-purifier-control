@@ -92,6 +92,7 @@ import com.sahil.mipurifier.protocol.PurifierKey
 import com.sahil.mipurifier.protocol.PurifierMode
 import com.sahil.mipurifier.protocol.PurifierProfiles
 import com.sahil.mipurifier.protocol.PurifierStatus
+import com.sahil.mipurifier.protocol.TransportRoute
 import com.sahil.mipurifier.ui.theme.BandSurfacePalette
 import com.sahil.mipurifier.ui.theme.LocalIsDarkTheme
 import com.sahil.mipurifier.ui.theme.MiPurifierTheme
@@ -149,6 +150,7 @@ fun DashboardScreen(
             ConnectionSubtitle(
               modelLabel = modelSubtitle,
               connectionStatus = state.connectionStatus,
+              transportRoute = state.transportRoute,
             )
           }
         },
@@ -223,7 +225,7 @@ fun DashboardScreen(
 
         val status = state.status
         if (status == null) {
-          ConnectingCard(ip = state.config.ip)
+          ConnectingCard(target = state.config.ip.ifBlank { "Xiaomi Cloud (${state.config.cloudDeviceId})" })
         } else {
           AirQualityHeroCard(
             status = status,
@@ -273,12 +275,17 @@ fun DashboardScreen(
 private fun ConnectionSubtitle(
   modelLabel: String,
   connectionStatus: ConnectionStatus,
+  transportRoute: TransportRoute,
 ) {
   val isDark = LocalIsDarkTheme.current
   val (dotColor, statusText) = when (connectionStatus) {
     ConnectionStatus.Unconfigured -> MaterialTheme.colorScheme.outline to "Setup needed"
     ConnectionStatus.Connecting -> Color(0xFFF0D067) to "Connecting…"
-    ConnectionStatus.Connected -> (if (isDark) Color(0xFFA5C965) else Color(0xFF16A34A)) to "Local Wi-Fi"
+    ConnectionStatus.Connected -> when (transportRoute) {
+      TransportRoute.XIAOMI_CLOUD -> (if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)) to "Xiaomi Cloud"
+      TransportRoute.LOCAL_WIFI, TransportRoute.NONE ->
+        (if (isDark) Color(0xFFA5C965) else Color(0xFF16A34A)) to "Local Wi-Fi"
+    }
     is ConnectionStatus.Error -> Color(0xFFE86869) to "Offline"
   }
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -338,7 +345,7 @@ private fun UnconfiguredCard(onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun ConnectingCard(ip: String) {
+private fun ConnectingCard(target: String) {
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(24.dp),
@@ -354,7 +361,7 @@ private fun ConnectingCard(ip: String) {
       Column {
         Text("Reaching purifier…", style = MaterialTheme.typography.titleMedium)
         Text(
-          text = "Sending miIO handshake to $ip",
+          text = "Connecting to $target",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
@@ -976,7 +983,7 @@ private fun SpeedControlCard(
       ) {
         ModePillChip(
           label = "Smart (<50)",
-          selected = smartAutoEnabled,
+          selected = status.isOn && smartAutoEnabled,
           onClick = onEnableSmartAuto,
         )
         for (mode in status.spec.supportedModes) {
@@ -995,7 +1002,7 @@ private fun SpeedControlCard(
       }
 
       when {
-        smartAutoEnabled && smartAutoEvaluation != null -> {
+        status.isOn && smartAutoEnabled && smartAutoEvaluation != null -> {
           val band = smartAutoEvaluation.band
           val bandTokens = BandSurfacePalette.resolve(band, isOn = true, darkTheme = LocalIsDarkTheme.current)
           Surface(

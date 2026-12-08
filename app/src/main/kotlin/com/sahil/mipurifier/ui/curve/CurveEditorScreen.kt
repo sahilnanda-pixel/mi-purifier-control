@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +74,9 @@ fun CurveEditorScreen(
   onBack: () -> Unit,
   onSaveSettings: (bands: List<CurveBandSetting>, backgroundOnWifi: Boolean) -> Unit,
   modifier: Modifier = Modifier,
+  allowCloudBackground: Boolean = false,
+  showCloudBackgroundOption: Boolean = false,
+  onSaveCloudBackground: (Boolean) -> Unit = {},
 ) {
   val context = LocalContext.current
   val notifLauncher = rememberLauncherForActivityResult(
@@ -128,41 +132,71 @@ fun CurveEditorScreen(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
       ) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
-              text = "Run in background on home Wi-Fi",
-              style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-              text = "Active only while Smart (<50) is selected · 0% battery drain otherwise",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Column(modifier = Modifier.fillMaxWidth()) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+              Text(
+                text = "Run in background on home Wi-Fi",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+              )
+              Text(
+                text = "Active only while Smart (<50) is selected · 0% battery drain otherwise",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = backgroundOnWifi,
+              onCheckedChange = { enable ->
+                if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                  val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                  ) == PackageManager.PERMISSION_GRANTED
+                  if (!granted) {
+                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    return@Switch
+                  }
+                }
+                onSaveSettings(bands, enable)
+              },
             )
           }
-          Switch(
-            checked = backgroundOnWifi,
-            onCheckedChange = { enable ->
-              if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val granted = ContextCompat.checkSelfPermission(
-                  context,
-                  Manifest.permission.POST_NOTIFICATIONS,
-                ) == PackageManager.PERMISSION_GRANTED
-                if (!granted) {
-                  notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                  return@Switch
-                }
+
+          if (backgroundOnWifi && showCloudBackgroundOption) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                  text = "Also run remotely over Xiaomi Cloud",
+                  style = MaterialTheme.typography.bodyMedium,
+                  fontWeight = FontWeight.Medium,
+                )
+                Text(
+                  text = "Keeps Smart (<50) active away from home (uses mobile data)",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
               }
-              onSaveSettings(bands, enable)
-            },
-          )
+              Switch(
+                checked = allowCloudBackground,
+                onCheckedChange = onSaveCloudBackground,
+              )
+            }
+          }
         }
       }
 
